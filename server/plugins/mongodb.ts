@@ -6,7 +6,7 @@ export default defineNitroPlugin(async () => {
     try {
         if (mongoose.connection.readyState === 0) {
             await mongoose.connect(MONGODB_URI, {
-                dbName: 'soap',
+                dbName: 'vodne_stocne',
             });
             console.log('✅ MongoDB connected');
         }

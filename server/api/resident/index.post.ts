@@ -6,6 +6,7 @@ import { checkParam, handleCatchError } from '../../utils/api';
 export default defineEventHandler(async (event) => {
     try {
         const body = await readBody(event);
+
         if (!body.firstName || !body.lastName || !body.streetNumber || !body.postalCode || !body.village) {
             throw new Error(ErrorTypes[status.PRECONDITION_FAILED]);
         }

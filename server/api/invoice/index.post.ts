@@ -1,8 +1,10 @@
 import { Invoice } from '../../models/invoice';
 import { Consumption } from '../../models/consumption';
+import { Counter } from '../../models/counter';
 import status from 'http-status';
 import { ErrorPrefix, ErrorTypes } from '../../../types/error';
-import { checkParam, handleCatchError } from '../../utils/api';
+import { handleCatchError } from '../../utils/api';
+import { Types } from 'mongoose';
 
 export default defineEventHandler(async (event) => {
     try {
@@ -12,9 +14,13 @@ export default defineEventHandler(async (event) => {
             throw new Error(ErrorTypes[status.PRECONDITION_FAILED]);
         }
 
-        //ts doesnt know that billingPeriod and priceList are string but it´s checked with this runtime check - populate
         const consumption = await Consumption.findById(body.consumption)
-            .populate('resident')
+            .populate({
+                path: 'resident',
+                populate: {
+                    path: 'village',
+                },
+            })
             .populate({
                 path: 'billingPeriod',
                 populate: {
@@ -26,84 +32,154 @@ export default defineEventHandler(async (event) => {
             throw new Error(ErrorTypes[status.NOT_FOUND]);
         }
 
-        const billingPeriod = consumption.billingPeriod;
+        const resident = consumption.resident as any;
+        const billingPeriod = consumption.billingPeriod as any;
 
-        if (!billingPeriod) {
+        if (!resident || !billingPeriod) {
             throw new Error(ErrorTypes[status.NOT_FOUND]);
         }
 
+        const village = resident.village;
         const priceList = billingPeriod.priceList;
 
-        if (!priceList) {
+        if (!village || !priceList) {
             throw new Error(ErrorTypes[status.NOT_FOUND]);
         }
 
-        const resident = consumption.resident;
-        const vsWater = generateWaterVS(resident., resident.streetNumber);
-        const vsSewage = generateSewageVS(resident., resident.streetNumber); 
+        const existingInvoice = await Invoice.findOne({
+            consumption: body.consumption,
+        });
 
-        if (!resident) {
-            throw new Error(ErrorTypes[status.NOT_FOUND]);
-        }
-
-        const existingInvoice = await Invoice.findOne({ consumption: body.consumption });
         if (existingInvoice) {
             throw new Error(ErrorTypes[status.CONFLICT]);
         }
 
-        //calculation
-        //water
-        const waterBase = consumption.m3Calculated * priceList.waterPricePerM3;
+        if (!resident.hasWater && !resident.hasSewage) {
+            throw new Error(ErrorTypes[status.PRECONDITION_FAILED]);
+        }
 
-        //sewage
-        const isWaterMeter = consumption.endStateM3 != null;
-        const sewageBase = isWaterMeter
-            ? consumption.m3Calculated * priceList.sewagePricePerM3 //with water meter
-            : (consumption.peopleCountSnapshot ?? 0) * priceList.sewageM3PricePerPerson; //without water meter
+        if (resident.hasWater) {
+            if (
+                consumption.startStateM3 == null ||
+                consumption.endStateM3 == null ||
+                consumption.endStateM3 < consumption.startStateM3
+            ) {
+                throw new Error(ErrorTypes[status.PRECONDITION_FAILED]);
+            }
+        }
 
-        //vat
+        if (resident.hasSewage && !resident.hasWater) {
+            if (consumption.peopleCountSnapshot == null || consumption.peopleCountSnapshot <= 0) {
+                throw new Error(ErrorTypes[status.PRECONDITION_FAILED]);
+            }
+        }
+
+        const villageCode = village.code;
+        const houseNumber = String(resident.streetNumber).padStart(5, '0');
+
+        const vsWater = resident.hasWater ? `2310${villageCode}${houseNumber}` : undefined;
+
+        const vsSewage = resident.hasSewage ? `2321${villageCode}${houseNumber}` : undefined;
+
         const vatRate = priceList.vatPercentage / 100;
-        const waterVat = waterBase * vatRate;
-        const sewageVat = sewageBase * vatRate;
 
-        //total
-        const waterTotal = waterBase + waterVat;
-        const sewageTotal = sewageBase + sewageVat;
+        let water;
+        let sewage;
 
-        //rounding
-        const waterRounded = Math.round(waterTotal);
-        const sewageRounded = Math.round(sewageTotal);
+        if (resident.hasWater) {
+            const waterBase = Math.round(consumption.m3Calculated * priceList.waterPricePerM3 * 100) / 100;
 
-        //invoice number
-        const lastInvoice = await Invoice.findOne().sort({ invoiceNumber: -1 });
-        const invoiceNumber = (lastInvoice?.invoiceNumber ?? 0) + 1;
+            const waterVat = Math.round(waterBase * vatRate * 100) / 100;
+            const waterTotal = Math.round((waterBase + waterVat) * 100) / 100;
 
-        const invoice = await Invoice.create({
-            invoiceNumber: invoiceNumber,
-            water: {
+            water = {
                 baseAmount: waterBase,
                 vatAmount: waterVat,
                 totalAmount: waterTotal,
-                roundedTotalAmount: waterRounded,
-            },
-            sewage: {
+                roundedTotalAmount: Math.round(waterTotal),
+                isPaid: false,
+            };
+        }
+
+        if (resident.hasSewage) {
+            let sewageM3: number;
+
+            if (resident.hasWater) {
+                sewageM3 = consumption.m3Calculated;
+            } else {
+                sewageM3 = (consumption.peopleCountSnapshot ?? 0) * priceList.sewageM3PerPerson;
+            }
+
+            const sewageBase = Math.round(sewageM3 * priceList.sewagePricePerM3 * 100) / 100;
+
+            const sewageVat = Math.round(sewageBase * vatRate * 100) / 100;
+            const sewageTotal = Math.round((sewageBase + sewageVat) * 100) / 100;
+
+            sewage = {
                 baseAmount: sewageBase,
                 vatAmount: sewageVat,
                 totalAmount: sewageTotal,
-                roundedTotalAmount: sewageRounded,
-            },
-            isPaid: false,
-            paidAt?: null,
+                roundedTotalAmount: Math.round(sewageTotal),
+                isPaid: false,
+            };
+        }
+
+        const counter = await Counter.findByIdAndUpdate('invoice', { $inc: { sequence: 1 } }, { new: true });
+
+        if (!counter) {
+            throw new Error(ErrorTypes[status.NOT_FOUND]);
+        }
+
+        const invoiceNumber = counter.sequence;
+
+        const invoice = await Invoice.create({
+            invoiceNumber,
+            issuedAt: new Date(),
+
+            water,
+            sewage,
+
             vsWater,
             vsSewage,
-            consumption: body.consumption,
+
+            residentSnapshot: {
+                degree: resident.degree,
+                firstName: resident.firstName,
+                lastName: resident.lastName,
+                streetNumber: resident.streetNumber,
+                postalCode: resident.postalCode,
+                villageName: village.name,
+            },
+
+            billingPeriodSnapshot: {
+                dateFrom: billingPeriod.dateFrom,
+                dateTo: billingPeriod.dateTo,
+            },
+
+            consumptionSnapshot: {
+                waterMeterNumber: resident.waterMeterNumber,
+                startStateM3: consumption.startStateM3,
+                endStateM3: consumption.endStateM3,
+                m3Calculated: consumption.m3Calculated,
+                peopleCountSnapshot: consumption.peopleCountSnapshot,
+            },
+
+            priceListSnapshot: {
+                waterPricePerM3: priceList.waterPricePerM3,
+                sewagePricePerM3: priceList.sewagePricePerM3,
+                sewageM3PerPerson: priceList.sewageM3PerPerson,
+                vatPercentage: priceList.vatPercentage,
+            },
+
+            consumption: new Types.ObjectId(String(consumption._id)),
+            billingPeriod: new Types.ObjectId(String(billingPeriod._id)),
         });
 
         return {
             invoice,
-            statusCode: status.OK,
+            statusCode: status.CREATED,
         };
     } catch (err) {
-        handleCatchError(`${ErrorPrefix.API}  Error creating new invoice`, err);
+        handleCatchError(`${ErrorPrefix.API} Error creating new invoice`, err);
     }
 });

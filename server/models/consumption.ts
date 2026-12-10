@@ -4,7 +4,7 @@ import type { Consumption as ConsumptionType } from '../../types/consumption';
 const consumptionSchema = new Schema<ConsumptionType>({
     startStateM3: {
         type: Number,
-        required: true,
+        required: false,
     },
     endStateM3: {
         type: Number,
