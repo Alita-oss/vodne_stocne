@@ -5,7 +5,7 @@ import { handleCatchError } from '../../utils/api';
 
 export default defineEventHandler(async (event) => {
     try {
-        const residents = await Resident.find();
+        const residents = await Resident.find().populate('village').sort({ lastName: 1 });
 
         return {
             residents,

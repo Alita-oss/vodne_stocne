@@ -5,7 +5,7 @@ import { handleCatchError } from '../../utils/api';
 
 export default defineEventHandler(async (event) => {
     try {
-        const billingPeriods = await BillingPeriod.find().sort({ dateFrom: -1 });
+        const billingPeriods = await BillingPeriod.find().populate('priceList').sort({ dateFrom: -1 });
 
         return {
             billingPeriods,

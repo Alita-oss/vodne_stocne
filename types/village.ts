@@ -1,10 +1,5 @@
 export type Village = {
     _id?: string;
     name: string;
+    code: number;
 };
-
-export enum VillageName {
-    LIPA = 'Lípa',
-    PETRKOV = 'Petrkov',
-    DOBROHOSTOV = 'Dobrohostov',
-}

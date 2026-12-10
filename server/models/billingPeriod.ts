@@ -21,4 +21,4 @@ const billingPeriodSchema = new Schema<BillingPeriodType>({
     },
 });
 
-export const BillingPeriod = model<BillingPeriodType>('BillingPeriod', billingPeriodSchema);
+export const BillingPeriod = model<BillingPeriodType>('BillingPeriod', billingPeriodSchema, 'billingPeriods');

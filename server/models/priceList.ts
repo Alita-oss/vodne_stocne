@@ -10,7 +10,7 @@ const priceListSchema = new Schema<PriceListType>({
         type: Number,
         required: true,
     },
-    sewageM3PricePerPerson: {
+    sewageM3PerPerson: {
         type: Number,
         required: true,
     },
@@ -20,4 +20,4 @@ const priceListSchema = new Schema<PriceListType>({
     },
 });
 
-export const PriceList = model<PriceListType>('PriceList', priceListSchema);
+export const PriceList = model<PriceListType>('PriceList', priceListSchema, 'priceLists');

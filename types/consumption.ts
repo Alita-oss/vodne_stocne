@@ -4,7 +4,7 @@ import { Types } from 'mongoose';
 
 export type Consumption = {
     _id: string;
-    startStateM3: number;
+    startStateM3?: number;
     endStateM3?: number;
     peopleCountSnapshot?: number;
     m3Calculated: number;

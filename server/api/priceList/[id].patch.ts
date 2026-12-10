@@ -8,7 +8,7 @@ export default defineEventHandler(async (event) => {
         const id = checkParam(event, 'id');
         const body = await readBody(event);
 
-        const allowedFields = ['waterPricePerM3', 'sewagePricePerM3', 'sewageM3PricePerPerson', 'vatPercentage'];
+        const allowedFields = ['waterPricePerM3', 'sewagePricePerM3', 'sewageM3PerPerson', 'vatPercentage'];
 
         const updateData: Partial<Record<string, any>> = {};
         for (const key of allowedFields) {
